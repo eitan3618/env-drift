@@ -1,0 +1,89 @@
+name: "env-drift"
+description: "Fail the build when environment variables used in code drift from .env.example."
+author: "env-drift contributors"
+
+branding:
+  icon: "alert-circle"
+  color: "orange"
+
+inputs:
+  example:
+    description: "Path to the env template to compare against."
+    required: false
+    default: ".env.example"
+  src:
+    description: "Directory (or single file) to scan."
+    required: false
+    default: "."
+  format:
+    description: "Output format: text or json."
+    required: false
+    default: "text"
+  strict:
+    description: >-
+      Unused variables count as drift (already the default). Mutually exclusive with
+      allow-unused: setting both strict and allow-unused to "true" fails the step with exit code 2.
+    required: false
+    default: "false"
+  allow-unused:
+    description: >-
+      Report unused variables as warnings instead of failing. Mutually exclusive with strict
+      (setting both to "true" fails the step with exit code 2).
+    required: false
+    default: "false"
+  ignore:
+    description: "Extra glob patterns or directory names to skip, one per line."
+    required: false
+    default: ""
+  ignore-vars:
+    description: "Comma-separated variable names to ignore, e.g. NODE_ENV,CI."
+    required: false
+    default: ""
+  python-version:
+    description: "Python version used to run env-drift."
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install env-drift
+      shell: bash
+      run: python -m pip install --disable-pip-version-check "$GITHUB_ACTION_PATH"
+
+    - name: Run env-drift
+      shell: bash
+      env:
+        INPUT_EXAMPLE: ${{ inputs.example }}
+        INPUT_SRC: ${{ inputs.src }}
+        INPUT_FORMAT: ${{ inputs.format }}
+        INPUT_STRICT: ${{ inputs.strict }}
+        INPUT_ALLOW_UNUSED: ${{ inputs.allow-unused }}
+        INPUT_IGNORE: ${{ inputs.ignore }}
+        INPUT_IGNORE_VARS: ${{ inputs.ignore-vars }}
+      run: |
+        if [ "$INPUT_STRICT" = "true" ] && [ "$INPUT_ALLOW_UNUSED" = "true" ]; then
+          echo "::error title=env-drift::Inputs 'strict' and 'allow-unused' cannot both be \"true\" (usage error, exit code 2)."
+          exit 2
+        fi
+        args=(--example "$INPUT_EXAMPLE" --src "$INPUT_SRC" --format "$INPUT_FORMAT")
+        if [ "$INPUT_STRICT" = "true" ]; then
+          args+=(--strict)
+        fi
+        if [ "$INPUT_ALLOW_UNUSED" = "true" ]; then
+          args+=(--allow-unused)
+        fi
+        if [ -n "$INPUT_IGNORE_VARS" ]; then
+          args+=(--ignore-vars "$INPUT_IGNORE_VARS")
+        fi
+        while IFS= read -r pattern; do
+          if [ -n "$pattern" ]; then
+            args+=(--ignore "$pattern")
+          fi
+        done <<< "$INPUT_IGNORE"
+        env-drift "${args[@]}"
